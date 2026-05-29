@@ -1,0 +1,189 @@
+# MultiVID — Default Configuration
+# All values can be overridden via CLI: --model.d_model=768
+
+experiment_name: multivid_v1
+run_name: fusion_base_run_001
+seed: 42
+
+# ── Model ─────────────────────────────────────────────────────────────────────
+model:
+  name: multivid_fusion
+  visual_encoder:
+    backbone: vit_large_patch14_224
+    pretrained: openai/clip-vit-large-patch14
+    temporal_frames: 8
+    temporal_attention: true
+    freeze_stages: 0          # 0 = all trainable, N = freeze first N stages
+    output_dim: 1024
+
+  audio_encoder:
+    backbone: whisper-large-v3
+    pretrained: openai/whisper-large-v3
+    output_dim: 1024
+    freeze: false
+
+  fusion:
+    d_model: 1024
+    n_heads: 16
+    n_layers: 6
+    d_ff: 4096
+    dropout: 0.1
+    attention_dropout: 0.1
+    use_gate: true
+    use_rope: true
+    gradient_checkpointing: false
+
+  detection_head:
+    type: rt_detr_l
+    pretrained: PekingU/rtdetr_r50vd_coco_o365
+    num_classes: 80
+    threshold: 0.45
+    tracker: bytetrack
+
+  action_head:
+    type: video_swin_b
+    num_classes: 700
+    window_size: [8, 7, 7]
+    pretrained: checkpoints/video_swin_base_k700.pth
+
+  summarization_head:
+    type: llama3_1b
+    quantization: int4
+    max_tokens: 256
+
+# ── Data ──────────────────────────────────────────────────────────────────────
+data:
+  train_manifest: data/manifests/kinetics700_train.json
+  val_manifest:   data/manifests/kinetics700_val.json
+  num_workers: 8
+  pin_memory: true
+  prefetch_factor: 4
+
+  video:
+    height: 224
+    width:  224
+    fps:    8
+    num_frames: 8
+    decode_backend: decord  # decord | pyav | torchvision
+
+  audio:
+    sample_rate: 16000
+    duration_sec: 10.0
+    mel_bins: 128
+
+  augmentation:
+    train:
+      random_crop: true
+      random_horizontal_flip: 0.5
+      color_jitter: {brightness: 0.4, contrast: 0.4, saturation: 0.4}
+      temporal_jitter: true
+      mixup_alpha: 0.8
+      cutmix_alpha: 1.0
+    val:
+      center_crop: true
+
+# ── Training ──────────────────────────────────────────────────────────────────
+training:
+  epochs: 100
+  batch_size: 8              # per GPU
+  gradient_accumulation: 4   # effective batch = 8 × 4 × n_gpus
+  amp: true
+  grad_clip: 1.0
+  patience: 15
+  ema: true
+  ema_decay: 0.9999
+  eval_every_epochs: 1
+  save_every_epochs: 5
+
+optimizer:
+  type: adamw
+  lr: 1.0e-4
+  weight_decay: 0.05
+  betas: [0.9, 0.999]
+  eps: 1.0e-8
+  differential_lr:
+    backbone: 1.0e-5     # lower LR for pretrained encoders
+    fusion:   1.0e-4
+    heads:    2.0e-4
+
+scheduler:
+  type: cosine_with_warmup
+  warmup_epochs: 5
+  min_lr: 1.0e-6
+  warmup_lr: 1.0e-7
+
+# ── Loss ──────────────────────────────────────────────────────────────────────
+loss:
+  contrastive:
+    weight: 1.0
+    temperature: 0.07
+  detection:
+    weight: 2.0
+    type: bipartite_matching
+  action:
+    weight: 1.5
+    type: cross_entropy
+    label_smoothing: 0.1
+  audio_classification:
+    weight: 0.5
+
+# ── Inference ─────────────────────────────────────────────────────────────────
+inference:
+  batch_size: 16
+  precision: fp16       # fp32 | fp16 | int8
+  num_workers: 4
+  output_stride: 4     # process every Nth frame for speed
+  temporal_window: 32  # frames for action recognition context
+
+# ── Streaming ─────────────────────────────────────────────────────────────────
+streaming:
+  frame_buffer_size: 128
+  max_latency_ms: 100
+  drop_strategy: oldest   # oldest | newest | none
+
+# ── API ───────────────────────────────────────────────────────────────────────
+api:
+  host: 0.0.0.0
+  port: 8000
+  workers: 4
+  max_connections: 1000
+  request_timeout_sec: 300
+  max_file_size_mb: 2048
+  rate_limit:
+    enabled: true
+    requests_per_minute: 60
+    burst: 100
+
+# ── Redis ─────────────────────────────────────────────────────────────────────
+redis:
+  host: localhost
+  port: 6379
+  db: 0
+  stream_ttl_seconds: 3600
+  max_stream_length: 10000
+
+# ── Kafka ─────────────────────────────────────────────────────────────────────
+kafka:
+  brokers: [localhost:9092]
+  input_topic:  video_frames_raw
+  output_topic: multivid_results
+  consumer_group: multivid_consumers
+  max_poll_interval_ms: 300000
+
+# ── Monitoring ────────────────────────────────────────────────────────────────
+monitoring:
+  prometheus:
+    enabled: true
+    port: 9090
+  tracing:
+    enabled: false
+    endpoint: http://jaeger:14268/api/traces
+  log_level: INFO
+  log_format: json    # json | text
+
+# ── Triton ────────────────────────────────────────────────────────────────────
+triton:
+  url: localhost:8001
+  model_name: multivid_ensemble
+  max_batch_size: 16
+  timeout_ms: 5000

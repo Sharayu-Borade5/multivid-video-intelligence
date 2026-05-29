@@ -1,0 +1,63 @@
+name: Bug Report
+description: Report a bug in MultiVID
+labels: ["bug", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a bug. Please fill out the form below.
+
+  - type: textarea
+    id: description
+    attributes:
+      label: Bug Description
+      description: A clear description of what the bug is.
+      placeholder: "When I call `engine.process_file()` with a .mp4 file, I get..."
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to Reproduce
+      description: Minimal code to reproduce the issue.
+      render: python
+      placeholder: |
+        from multivid import VideoIntelligenceEngine
+        engine = VideoIntelligenceEngine(cfg)
+        result = engine.process_file("video.mp4")  # crashes here
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected Behaviour
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual Behaviour (include full traceback)
+      render: shell
+    validations:
+      required: true
+
+  - type: dropdown
+    id: version
+    attributes:
+      label: MultiVID Version
+      options: [latest, v1.0.0, v0.9.0, Other]
+    validations:
+      required: true
+
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: |
+        Run `python -c "import multivid; multivid.print_env_info()"` and paste here.
+      render: shell
+    validations:
+      required: true
